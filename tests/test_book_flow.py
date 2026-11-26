@@ -32,7 +32,9 @@ def notes_for(passages, *_):
 
 class BookFlowTest(unittest.TestCase):
     def test_search_guide_and_answers_link_to_physical_pdf_page(self):
-        with tempfile.TemporaryDirectory() as data, TestClient(create_app(data)) as client:
+        with tempfile.TemporaryDirectory() as data, patch(
+            "summary_books.web.answer_question", side_effect=notes_for
+        ), TestClient(create_app(data)) as client:
             uploaded = client.post(
                 "/books", files={"file": ("technical.pdf", technical_pdf(), "application/pdf")},
                 follow_redirects=False,
@@ -45,8 +47,7 @@ class BookFlowTest(unittest.TestCase):
 
             guide = client.get(location)
             search = client.get(location, params={"q": "idempotency"})
-            with patch("summary_books.web.answer_question", side_effect=notes_for):
-                answer = client.post(location + "/ask", data={"question": "idempotency"})
+            answer = client.post(location + "/ask", data={"question": "idempotency"})
             for response in (guide, search, answer):
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("Book p. 128 · PDF p. 2", response.text)
