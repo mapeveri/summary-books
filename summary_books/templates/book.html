@@ -15,52 +15,52 @@
 {% block content %}
 <h1>{{ book.name }}</h1>
 {% if book.state in ("queued", "running") %}
-<p role="status">{{ "En cola" if book.state == "queued" else "Analizando" }}{% if book.total %} · {{ book.next_batch }}/{{ book.total }} secciones{% endif %}. <a href="/books/{{ book.id }}">Actualizar progreso</a></p>
+<p role="status">{{ "Queued" if book.state == "queued" else "Analyzing" }}{% if book.total %} · {{ book.next_batch }}/{{ book.total }} sections{% endif %}. <a href="/books/{{ book.id }}">Refresh progress</a></p>
 {% elif book.state == "failed" %}
 <p role="alert">{{ book.error }}</p>
-<form action="/books/{{ book.id }}/retry" method="post"><button>Reintentar análisis</button></form>
+<form action="/books/{{ book.id }}/retry" method="post"><button>Retry analysis</button></form>
 {% endif %}
-{% if missing %}<p>Sin texto extraíble en las páginas del PDF {{ missing | join(", ") }}.</p>{% endif %}
+{% if missing %}<p>No extractable text on PDF pages {{ missing | join(", ") }}.</p>{% endif %}
 <div class="workspace">
   <div>
     <section class="panel">
-      <h2>Buscar pasajes</h2>
+      <h2>Search passages</h2>
       <form action="/books/{{ book.id }}">
-        <label for="q">Términos de búsqueda</label>
+        <label for="q">Search terms</label>
         <div class="controls">
           <input id="q" name="q" type="search" value="{{ query }}" maxlength="500" required>
-          <button>Buscar</button>
+          <button>Search</button>
         </div>
       </form>
       {% for passage in results %}
         <article><p class="excerpt">{{ passage.text }}</p>{{ cite(passage) }}</article>
       {% else %}
-        {% if query %}<p>No se encontraron pasajes.</p>{% endif %}
+        {% if query %}<p>No passages found.</p>{% endif %}
       {% endfor %}
     </section>
     {% if passages %}
     <section class="panel">
-      <h2>Preguntarle al libro</h2>
+      <h2>Ask the book</h2>
       <form action="/books/{{ book.id }}/ask" method="post">
-        <label for="question">Tu pregunta</label>
+        <label for="question">Your question</label>
         <div class="controls">
           <input id="question" name="question" value="{{ question }}" maxlength="1000" required>
-          <button>Preguntar</button>
+          <button>Ask</button>
         </div>
       </form>
       {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-      {% if answer %}{{ cards(answer) }}{% elif answer == [] %}<p>No encontré evidencia suficiente para responder.</p>{% endif %}
+      {% if answer %}{{ cards(answer) }}{% elif answer == [] %}<p>There is insufficient evidence to answer.</p>{% endif %}
     </section>
     {% endif %}
     <section class="panel">
-      <h2>Guía de estudio</h2>
+      <h2>Study guide</h2>
       {{ cards(notes) }}
-      {% if not notes %}<p>Todavía no hay fichas disponibles.</p>{% endif %}
+      {% if not notes %}<p>Study notes are pending.</p>{% endif %}
     </section>
   </div>
   <aside class="reader">
-    <a href="/books/{{ book.id }}/pdf" target="_blank" rel="noopener">Abrir PDF en otra pestaña</a>
-    <iframe name="book-pdf" title="Visor del libro" src="/books/{{ book.id }}/pdf"></iframe>
+    <a href="/books/{{ book.id }}/pdf" target="_blank" rel="noopener">Open PDF in a new tab</a>
+    <iframe name="book-pdf" title="Book reader" src="/books/{{ book.id }}/pdf"></iframe>
   </aside>
 </div>
 {% endblock %}

@@ -53,7 +53,7 @@ def process(library, book):
     else:
         passages, missing = extract(library.pdf(book_id))
         if not passages:
-            raise ValueError("El PDF no contiene texto seleccionable.")
+            raise ValueError("The PDF has no selectable text.")
         batches = partition(passages)
         library.save_passages(book_id, passages, missing, len(batches))
     for index in range(book["next_batch"], len(batches)):
@@ -76,7 +76,7 @@ def run():
                 logging.exception("Could not process book %s", book["id"])
                 library.status(
                     book["id"], "failed",
-                    "El análisis se interrumpió. Revisa el PDF y la configuración de la IA, y vuelve a intentar.",
+                    "Analysis stopped. Check the PDF and AI settings, then try again.",
                 )
 
 

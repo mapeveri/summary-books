@@ -22,7 +22,7 @@ def technical_pdf():
 def notes_for(passages, *_):
     return [
         Note.from_model(
-            {"title": "Idempotencia", "explanation": "Evita cargos duplicados.", "evidence": [p.id]},
+            {"title": "Idempotency", "explanation": "Prevents duplicate charges.", "evidence": [p.id]},
             passages,
         )
         for p in passages
@@ -49,8 +49,8 @@ class BookFlowTest(unittest.TestCase):
                 answer = client.post(location + "/ask", data={"question": "idempotency"})
             for response in (guide, search, answer):
                 self.assertEqual(response.status_code, 200)
-                self.assertIn("Libro p. 128 · PDF p. 2", response.text)
+                self.assertIn("Book p. 128 · PDF p. 2", response.text)
                 self.assertIn(location + "/pdf#page=2", response.text)
-            self.assertIn("Evita cargos duplicados.", guide.text)
+            self.assertIn("Prevents duplicate charges.", guide.text)
             self.assertIn("An idempotency key prevents duplicate charges.", search.text)
             self.assertEqual(client.get(location + "/pdf").headers["content-type"], "application/pdf")

@@ -25,7 +25,7 @@ def create_app(data_dir=None):
     def find_book(book_id):
         book = library.book(str(book_id))
         if book is None:
-            raise HTTPException(404, "Libro no encontrado")
+            raise HTTPException(404, "Book not found")
         return book
 
     def render(request, name, **context):
@@ -42,16 +42,16 @@ def create_app(data_dir=None):
         try:
             header = file.file.read(1024)
             if b"%PDF-" not in header:
-                raise ValueError("Selecciona un archivo PDF.")
+                raise ValueError("Select a PDF file.")
             size = len(header)
             with path.open("wb") as output:
                 output.write(header)
                 while chunk := file.file.read(1024 * 1024):
                     size += len(chunk)
                     if size > MAX_PDF_SIZE:
-                        raise ValueError("El PDF supera los 100 MB.")
+                        raise ValueError("The PDF exceeds 100 MB.")
                     output.write(chunk)
-            library.add(book_id, Path(file.filename or "Libro.pdf").name)
+            library.add(book_id, Path(file.filename or "Book.pdf").name)
         except ValueError as error:
             path.unlink(missing_ok=True)
             return render(request, "home.html", books=library.books(), error=str(error))
@@ -85,7 +85,7 @@ def create_app(data_dir=None):
             notes = answer_question(passages[:8], question)
         except Exception:
             logging.exception("Could not answer question for book %s", book_id)
-            return show_book(request, book_id, question=question, error="La IA no pudo responder. Inténtalo de nuevo.")
+            return show_book(request, book_id, question=question, error="The AI could not answer. Try again.")
         return show_book(request, book_id, question=question, answer=notes)
 
     @app.get("/books/{book_id}/pdf")

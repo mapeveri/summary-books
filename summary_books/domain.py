@@ -11,7 +11,7 @@ class Passage:
     @property
     def page_title(self):
         if self.label and self.label != str(self.page):
-            return f"Libro p. {self.label} · PDF p. {self.page}"
+            return f"Book p. {self.label} · PDF p. {self.page}"
         return f"PDF p. {self.page}"
 
 

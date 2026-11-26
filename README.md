@@ -1,6 +1,6 @@
 # Summary Books
 
-A local web app that turns technical PDFs into Spanish study notes with page citations. Search the original passages or ask a question and get a source-backed answer.
+A local web app that turns technical PDFs into English study notes with page citations. Search the original passages or ask a question and get a source-backed answer.
 
 ## Run locally
 
@@ -30,3 +30,5 @@ Open <http://127.0.0.1:8000>. The app and worker share the `data/` directory by 
 - SQLite FTS5 powers passage search and retrieval for question answering. Generated answers reference passages from the retrieved set.
 - Scanned pages require OCR, and figures without extractable text require visual analysis. The current version does not perform either. Book page labels depend on the PDF metadata, so a PDF without labels is cited by its physical page position.
 - This is a single-user local app. It has no authentication.
+
+See [use cases](docs/use-cases.md) for the current workflows and proposed next work.
