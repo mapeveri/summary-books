@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <h1>Biblioteca</h1>
+  <form action="/books" method="post" enctype="multipart/form-data">
+    <label for="file">Sube un PDF con texto seleccionable</label>
+    <div class="controls">
+      <input id="file" name="file" type="file" accept="application/pdf,.pdf" required>
+      <button>Analizar libro</button>
+    </div>
+  </form>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+</section>
+{% if books %}
+<section class="panel">
+  <h2>Tus libros</h2>
+  <ul class="books">
+    {% for book in books %}
+      <li><a href="/books/{{ book.id }}">{{ book.name }}</a>
+          <span>{{ {"queued":"En cola", "running":"Analizando", "failed":"Interrumpido", "ready":"Listo"}[book.state] }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}
