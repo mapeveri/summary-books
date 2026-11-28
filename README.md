@@ -4,14 +4,33 @@ A local web app that turns technical PDFs into English study notes with page cit
 
 ## Run locally
 
-Use Python 3.10+ on Linux or macOS. Use an OpenAI model that supports Chat Completions JSON mode. The app sends extracted passages to OpenAI for note generation and answers.
+Use Python 3.10+ on Linux or macOS. The app sends extracted passages to the configured AI provider for note generation and answers. Choose a model that supports Chat Completions JSON mode.
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
-export OPENAI_API_KEY=your-key
-export OPENAI_MODEL=your-model
+```
+
+Configure one provider in the shell before starting either process.
+
+| Provider | `SUMMARY_BOOKS_AI_PROVIDER` | API key variable | Model variable |
+| --- | --- | --- | --- |
+| OpenAI (default) | `openai` | `OPENAI_API_KEY` | `OPENAI_MODEL` |
+| Google Gemini | `gemini` | `GEMINI_API_KEY` | `GEMINI_MODEL` |
+
+For Gemini, use a key from [Google AI Studio](https://aistudio.google.com/apikey). For example, in Bash:
+
+```bash
+export SUMMARY_BOOKS_AI_PROVIDER=gemini
+read -rsp 'Gemini API key: ' GEMINI_API_KEY
+export GEMINI_API_KEY
+export GEMINI_MODEL=gemini-3.1-flash-lite
+```
+
+Start the web server:
+
+```sh
 uvicorn summary_books.web:create_app --factory
 ```
 
@@ -21,7 +40,7 @@ In a second terminal, activate the same environment, export the same settings, a
 python -m summary_books.worker
 ```
 
-Open <http://127.0.0.1:8000>. The app and worker share the `data/` directory by default. Set `SUMMARY_BOOKS_DATA` to the same directory in both terminals to store it elsewhere. Run one worker per data directory. Failed analyses can be retried from the book page. Completed batches are retained.
+Open <http://127.0.0.1:8000>. The app and worker share the `data/` directory by default. Set `SUMMARY_BOOKS_DATA` to the same directory in both terminals to store it elsewhere. Run one worker per data directory. Failed analyses can be retried from the book page. Completed batches are retained when you switch providers.
 
 ## How it works
 

@@ -5,7 +5,7 @@ from email.message import Message
 from urllib.error import HTTPError
 from unittest.mock import patch
 
-from summary_books.analysis import OpenAILimitError, study_notes
+from summary_books.analysis import ProviderLimitError, study_notes
 
 
 def throttled_response(body, retry_after=None):
@@ -37,8 +37,8 @@ class AnalysisLimitsTest(unittest.TestCase):
         self.assert_reports(throttled_response(b"invalid JSON"), "Check API billing and rate limits")
 
     def assert_reports(self, response, message):
-        with patch.dict("os.environ", OPENAI_API_KEY="test-key", OPENAI_MODEL="test-model"):
+        with patch.dict("os.environ", SUMMARY_BOOKS_AI_PROVIDER="openai", OPENAI_API_KEY="test-key", OPENAI_MODEL="test-model"):
             with patch("summary_books.analysis.urlopen", side_effect=response) as send:
-                with self.assertRaisesRegex(OpenAILimitError, message):
+                with self.assertRaisesRegex(ProviderLimitError, message):
                     study_notes([])
         send.assert_called_once()
