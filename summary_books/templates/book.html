@@ -1,16 +1,25 @@
 {% extends "base.html" %}
 {% macro cite(p) %}
-<a class="citation" href="/books/{{ book.id }}/pdf#page={{ p.page }}" target="book-pdf">{{ p.page_title }}</a>
+<a class="citation" href="/books/{{ book.id }}/pages/{{ p.page }}.pdf" data-preview="/books/{{ book.id }}/pages/{{ p.page }}.png" target="_blank" rel="noopener">{{ p.page_title }}</a>
 {% endmacro %}
 {% macro cards(items) %}
 {% for note in items %}
 <article>
-  <h3>{{ note.title }}</h3>
+  <h3>{% if note.review_warning %}Needs review · {% endif %}{{ note.title }}</h3>
   <p class="excerpt">{{ note.explanation }}</p>
+  {% if note.example %}
+    <dl class="worked-example">
+      <dt>Scenario</dt><dd>{{ note.example.scenario }}</dd>
+      <dt>Steps</dt><dd>{{ note.example.steps }}</dd>
+      {% if note.example.code %}<dt>Code</dt><dd><pre><code>{{ note.example.code }}</code></pre></dd>{% endif %}
+      <dt>Result</dt><dd>{{ note.example.result }}</dd>
+    </dl>
+  {% endif %}
   <div class="citations">{% for id in note.evidence %}{{ cite(passages[id]) }}{% endfor %}</div>
 </article>
 {% endfor %}
 {% endmacro %}
+{% block head %}<script src="/static/book.js" defer></script>{% endblock %}
 {% block title %}{{ book.name }} · Summary Books{% endblock %}
 {% block content %}
 <h1>{{ book.name }}</h1>
@@ -52,15 +61,56 @@
       {% if answer %}{{ cards(answer) }}{% elif answer == [] %}<p>There is insufficient evidence to answer.</p>{% endif %}
     </section>
     {% endif %}
-    <section class="panel">
+    <section class="panel" id="overview">
+      <h2>Detailed book summary</h2>
+      {% if overview %}
+        <p><a href="/books/{{ book.id }}/overview.pdf">Download summary PDF</a></p>
+      {% endif %}
+      {% if book.state == "ready" and notes_count %}
+        <form id="overview-form" action="/books/{{ book.id }}/overview#overview" method="post">
+          <label for="overview-language">Summary language</label>
+          <div class="controls">
+            <select id="overview-language" name="language" required>
+              <option value="">Choose a language</option>
+              {% for code, language in overview_languages.items() %}
+                <option value="{{ code }}">{{ language[0] }}</option>
+              {% endfor %}
+            </select>
+            <button>{{ "Regenerate summary" if overview else "Generate summary" }}</button>
+          </div>
+        </form>
+        <p id="overview-status" role="status" hidden></p>
+      {% else %}
+        <p>The overview is available after study notes are ready.</p>
+      {% endif %}
+      {% if overview_error %}<p role="alert"><strong>Latest attempt failed.</strong> {{ overview_error }}</p>{% endif %}
+      {% if overview %}{{ cards(overview) }}{% endif %}
+    </section>
+    <section class="panel" id="study-guide">
       <h2>Study guide</h2>
       {{ cards(notes) }}
       {% if not notes %}<p>Study notes are pending.</p>{% endif %}
+      {% if guide_pages > 1 %}
+        <nav class="guide-pagination" aria-label="Study guide pages">
+          {% if guide_page > 1 %}
+            <a href="?guide_page={{ guide_page - 1 }}&amp;q={{ query | urlencode }}#study-guide">Previous</a>
+          {% endif %}
+          <span>Page {{ guide_page }} of {{ guide_pages }} · {{ notes_count }} notes</span>
+          {% if guide_page < guide_pages %}
+            <a href="?guide_page={{ guide_page + 1 }}&amp;q={{ query | urlencode }}#study-guide">Next</a>
+          {% endif %}
+        </nav>
+      {% endif %}
     </section>
   </div>
-  <aside class="reader">
+  <aside class="reader" id="book-reader">
     <a href="/books/{{ book.id }}/pdf" target="_blank" rel="noopener">Open PDF in a new tab</a>
-    <iframe name="book-pdf" title="Book reader" src="/books/{{ book.id }}/pdf"></iframe>
+    <iframe id="full-book" title="Book reader" src="/books/{{ book.id }}/pdf"></iframe>
+    <figure id="cited-page" hidden>
+      <figcaption><a id="cited-page-link" target="_blank" rel="noopener"></a></figcaption>
+      <img id="cited-page-image" alt="">
+      <p id="cited-page-error" role="status" hidden>Preview unavailable. Use the page link to open the PDF.</p>
+    </figure>
   </aside>
 </div>
 {% endblock %}

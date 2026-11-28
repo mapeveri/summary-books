@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from .domain import Passage
+from .domain import Note, Passage, WorkedExample
 
 
 class Library:
@@ -23,6 +23,20 @@ class Library:
                 );
                 CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(
                     book UNINDEXED, id UNINDEXED, page UNINDEXED, label UNINDEXED, text
+                );
+                CREATE TABLE IF NOT EXISTS overview_steps (
+                    book TEXT NOT NULL, language TEXT NOT NULL, batch INTEGER NOT NULL,
+                    stage TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (book, language, batch, stage)
+                );
+                CREATE TABLE IF NOT EXISTS overview_groups (
+                    book TEXT NOT NULL, language TEXT NOT NULL, batch INTEGER NOT NULL,
+                    body TEXT NOT NULL, PRIMARY KEY (book, language, batch)
+                );
+                CREATE TABLE IF NOT EXISTS overview_errors (
+                    book TEXT PRIMARY KEY, message TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS overviews (
+                    book TEXT PRIMARY KEY, body TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS notes (
                     book TEXT NOT NULL, batch INTEGER NOT NULL, body TEXT NOT NULL,
@@ -117,3 +131,85 @@ class Library:
                 "SELECT body FROM notes WHERE book = ? ORDER BY batch", (book_id,)
             ).fetchall()
         return [note for row in rows for note in json.loads(row["body"])]
+
+    def overview(self, book_id):
+        with self.connection() as db:
+            row = db.execute("SELECT body FROM overviews WHERE book = ?", (book_id,)).fetchone()
+        if row is None:
+            return None
+        body = json.loads(row["body"])
+        if isinstance(body, list):
+            return body if len(body) <= 60 else None
+        return body["sections"]
+
+    def overview_error(self, book_id):
+        with self.connection() as db:
+            row = db.execute(
+                "SELECT message FROM overview_errors WHERE book = ?", (book_id,)
+            ).fetchone()
+        return row["message"] if row else None
+
+    def save_overview_error(self, book_id, message):
+        with self.connection() as db:
+            db.execute("INSERT OR REPLACE INTO overview_errors VALUES (?, ?)", (book_id, message))
+
+    def overview_groups(self, book_id, language):
+        with self.connection() as db:
+            rows = db.execute(
+                "SELECT batch, body FROM overview_groups WHERE book = ? AND language = ?",
+                (book_id, language),
+            ).fetchall()
+        return {
+            row["batch"]: self.decode_notes(row["body"])
+            for row in rows
+        }
+
+    def overview_steps(self, book_id, language, batch):
+        with self.connection() as db:
+            rows = db.execute(
+                "SELECT stage, body FROM overview_steps WHERE book = ? AND language = ? AND batch = ?",
+                (book_id, language, batch),
+            ).fetchall()
+        return {row["stage"]: self.decode_notes(row["body"]) for row in rows}
+
+    def save_overview_step(self, book_id, language, batch, stage, notes):
+        with self.connection() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO overview_steps VALUES (?, ?, ?, ?, ?)",
+                (book_id, language, batch, stage, json.dumps([asdict(note) for note in notes])),
+            )
+
+    @staticmethod
+    def decode_notes(body):
+        return [
+            Note(
+                note["title"], note["explanation"], tuple(note["evidence"]),
+                note.get("review_warning", False),
+                WorkedExample(**note["example"]) if note.get("example") else None,
+                note.get("example_id"),
+            )
+            for note in json.loads(body)
+        ]
+
+    def save_overview_group(self, book_id, language, batch, notes):
+        with self.connection() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO overview_groups VALUES (?, ?, ?, ?)",
+                (book_id, language, batch, json.dumps([asdict(note) for note in notes])),
+            )
+            db.execute(
+                "DELETE FROM overview_steps WHERE book = ? AND language = ? AND batch = ?",
+                (book_id, language, batch),
+            )
+
+    def save_overview(self, book_id, notes, language=None):
+        with self.connection() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO overviews VALUES (?, ?)",
+                (book_id, json.dumps({"sections": [asdict(note) for note in notes]})),
+            )
+            db.execute("DELETE FROM overview_errors WHERE book = ?", (book_id,))
+            if language is not None:
+                db.execute(
+                    "DELETE FROM overview_groups WHERE book = ? AND language = ?", (book_id, language)
+                )

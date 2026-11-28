@@ -1,0 +1,43 @@
+from html import escape
+from io import BytesIO
+
+import pymupdf
+
+
+def overview_pdf(book_name, notes, passages):
+    sections = [f"<h1>{escape(book_name)}</h1>"]
+    for note in notes:
+        explanation = escape(note["explanation"]).replace("\n", "<br>")
+        pages = dict.fromkeys(passages[reference].page_title for reference in note["evidence"])
+        references = escape(" · ".join(pages))
+        title = escape(note["title"])
+        if note.get("review_warning"):
+            title = f"Needs review · {title}"
+        sections.append(f"<h2>{title}</h2><p>{explanation}</p>")
+        if example := note.get("example"):
+            for field in ("scenario", "steps", "code", "result"):
+                if not example[field]:
+                    continue
+                value = escape(example[field])
+                sections.append(f"<p><strong>{field.title()}</strong></p>")
+                sections.append(f"<pre>{value}</pre>" if field == "code" else f"<p>{value}</p>")
+        sections.append(f"<p><small>{references}</small></p>")
+
+    story = pymupdf.Story(
+        "".join(sections),
+        user_css="body { font-family: sans-serif; font-size: 11pt; } h1 { font-size: 18pt; } h2 { font-size: 14pt; } pre { font-size: 9pt; white-space: pre-wrap; }",
+    )
+    output = BytesIO()
+    writer = pymupdf.DocumentWriter(output)
+    page = pymupdf.paper_rect("a4")
+    content = page + (48, 48, -48, -48)
+    try:
+        more = True
+        while more:
+            device = writer.begin_page(page)
+            more, _ = story.place(content)
+            story.draw(device)
+            writer.end_page()
+    finally:
+        writer.close()
+    return output.getvalue()

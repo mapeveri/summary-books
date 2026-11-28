@@ -16,13 +16,32 @@ class Passage:
 
 
 @dataclass(frozen=True)
+class WorkedExample:
+    scenario: str
+    steps: str
+    code: str
+    result: str
+
+    def __post_init__(self):
+        if not all(isinstance(value, str) and value.strip() for value in (
+            self.scenario, self.steps, self.result
+        )):
+            raise ValueError("A worked example needs a scenario, steps, and result.")
+        if not isinstance(self.code, str):
+            raise ValueError("Example code must be text.")
+
+
+@dataclass(frozen=True)
 class Note:
     title: str
     explanation: str
     evidence: tuple[int, ...]
+    review_warning: bool = False
+    example: WorkedExample | None = None
+    example_id: int | None = None
 
     @classmethod
-    def from_model(cls, item, passages):
+    def from_model(cls, item, passages, worked_example=False):
         title = item["title"]
         explanation = item["explanation"]
         evidence = item["evidence"]
@@ -35,4 +54,11 @@ class Note:
             raise ValueError("Missing evidence")
         if any(type(reference) is not int or reference not in allowed for reference in evidence):
             raise ValueError("Invalid evidence")
-        return cls(title, explanation, tuple(dict.fromkeys(evidence)))
+        example = None
+        if worked_example:
+            fields = item["example"]
+            example = WorkedExample(fields["scenario"], fields["steps"], fields["code"], fields["result"])
+        example_id = item.get("example_id")
+        if example_id is not None and (type(example_id) is not int or example_id < 1):
+            raise ValueError("Invalid example ID")
+        return cls(title, explanation, tuple(dict.fromkeys(evidence)), example=example, example_id=example_id)

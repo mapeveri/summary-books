@@ -51,7 +51,12 @@ class BookFlowTest(unittest.TestCase):
             for response in (guide, search, answer):
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("Book p. 128 · PDF p. 2", response.text)
-                self.assertIn(location + "/pdf#page=2", response.text)
+                self.assertIn(location + "/pages/2.pdf", response.text)
             self.assertIn("Prevents duplicate charges.", guide.text)
             self.assertIn("An idempotency key prevents duplicate charges.", search.text)
             self.assertEqual(client.get(location + "/pdf").headers["content-type"], "application/pdf")
+            excerpt = client.get(location + "/pages/2.pdf")
+            self.assertEqual(excerpt.status_code, 200)
+            with pymupdf.open(stream=excerpt.content, filetype="pdf") as document:
+                self.assertEqual(len(document), 1)
+                self.assertIn("idempotency", document[0].get_text())
