@@ -7,18 +7,19 @@ import pymupdf
 def overview_pdf(book_name, notes, passages):
     sections = [f"<h1>{escape(book_name)}</h1>"]
     for note in notes:
-        explanation = escape(note["explanation"]).replace("\n", "<br>")
-        pages = dict.fromkeys(passages[reference].page_title for reference in note["evidence"])
+        explanation = escape(note.explanation).replace("\n", "<br>")
+        pages = dict.fromkeys(passages[reference].page_title for reference in note.evidence)
         references = escape(" · ".join(pages))
-        title = escape(note["title"])
-        if note.get("review_warning"):
+        title = escape(note.title)
+        if note.review_warning:
             title = f"Needs review · {title}"
         sections.append(f"<h2>{title}</h2><p>{explanation}</p>")
-        if example := note.get("example"):
+        if example := note.example:
             for field in ("scenario", "steps", "code", "result"):
-                if not example[field]:
+                content = getattr(example, field)
+                if not content:
                     continue
-                value = escape(example[field])
+                value = escape(content)
                 sections.append(f"<p><strong>{field.title()}</strong></p>")
                 sections.append(f"<pre>{value}</pre>" if field == "code" else f"<p>{value}</p>")
         sections.append(f"<p><small>{references}</small></p>")

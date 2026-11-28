@@ -1,15 +1,17 @@
 import json
 import re
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from .domain import Note, Passage, WorkedExample
+from ..domain import Note, Passage, WorkedExample
+from ..domain.book import AnalysisState, Book
 
 
 class Library:
-    def __init__(self, root):
+    def __init__(self, root: Path | str):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         with self.connection() as db:
@@ -45,7 +47,7 @@ class Library:
             """)
 
     @contextmanager
-    def connection(self):
+    def connection(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.root / "library.db", timeout=15)
         db.row_factory = sqlite3.Row
         try:
@@ -54,55 +56,75 @@ class Library:
         finally:
             db.close()
 
-    def pdf(self, book_id):
-        return self.root / f"{book_id}.pdf"
-
-    def add(self, book_id, name):
+    def add(self, book: Book) -> None:
         with self.connection() as db:
-            db.execute("INSERT INTO books (id, name) VALUES (?, ?)", (book_id, name))
+            db.execute(
+                "INSERT INTO books (id, name, state, error, total, next_batch, missing) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    book.id, book.name, book.state.value, book.error,
+                    book.total, book.next_batch, json.dumps(book.missing),
+                ),
+            )
 
-    def books(self):
+    def books(self) -> list[Book]:
         with self.connection() as db:
-            return db.execute("SELECT * FROM books ORDER BY rowid DESC").fetchall()
+            rows = db.execute("SELECT * FROM books ORDER BY rowid DESC").fetchall()
+        return [self.decode_book(row) for row in rows]
 
-    def book(self, book_id):
+    def book(self, book_id: str) -> Book | None:
         with self.connection() as db:
-            return db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+            row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+        return self.decode_book(row) if row else None
 
-    def next_book(self):
+    def next_book(self) -> Book | None:
         with self.connection() as db:
-            return db.execute(
-                "SELECT * FROM books WHERE state IN ('queued', 'running') ORDER BY rowid LIMIT 1"
+            row = db.execute(
+                "SELECT * FROM books WHERE state IN (?, ?) ORDER BY rowid LIMIT 1",
+                (AnalysisState.QUEUED.value, AnalysisState.RUNNING.value),
             ).fetchone()
+        return self.decode_book(row) if row else None
 
-    def status(self, book_id, state, error=None):
-        with self.connection() as db:
-            db.execute("UPDATE books SET state = ?, error = ? WHERE id = ?", (state, error, book_id))
+    @staticmethod
+    def decode_book(row: sqlite3.Row) -> Book:
+        return Book(
+            id=row["id"],
+            name=row["name"],
+            state=AnalysisState(row["state"]),
+            error=row["error"],
+            total=row["total"],
+            next_batch=row["next_batch"],
+            missing=tuple(json.loads(row["missing"])),
+        )
 
-    def retry(self, book_id):
+    def save_state(self, book: Book, expected: AnalysisState) -> bool:
         with self.connection() as db:
-            db.execute("UPDATE books SET state = 'queued', error = NULL WHERE id = ? AND state = 'failed'", (book_id,))
+            cursor = db.execute(
+                "UPDATE books SET state = ?, error = ? WHERE id = ? AND state = ?",
+                (book.state.value, book.error, book.id, expected.value),
+            )
+            return cursor.rowcount == 1
 
-    def save_passages(self, book_id, passages, missing, total):
+    def save_passages(self, book: Book, passages: list[Passage]) -> None:
         with self.connection() as db:
-            db.execute("DELETE FROM passages WHERE book = ?", (book_id,))
+            db.execute("DELETE FROM passages WHERE book = ?", (book.id,))
             db.executemany(
                 "INSERT INTO passages VALUES (?, ?, ?, ?, ?)",
-                ((book_id, p.id, p.page, p.label, p.text) for p in passages),
+                ((book.id, passage.id, passage.page, passage.label, passage.text) for passage in passages),
             )
             db.execute(
                 "UPDATE books SET total = ?, missing = ? WHERE id = ?",
-                (total, json.dumps(missing), book_id),
+                (book.total, json.dumps(book.missing), book.id),
             )
 
-    def passages(self, book_id):
+    def passages(self, book_id: str) -> list[Passage]:
         with self.connection() as db:
             rows = db.execute(
                 "SELECT id, page, label, text FROM passages WHERE book = ? ORDER BY id", (book_id,)
             ).fetchall()
         return [Passage(*row) for row in rows]
 
-    def search(self, book_id, query):
+    def search(self, book_id: str, query: str) -> list[Passage]:
         terms = re.findall(r"[^\W_]+", query)[:20]
         if not terms:
             return []
@@ -115,64 +137,65 @@ class Library:
             ).fetchall()
         return [Passage(*row) for row in rows]
 
-    def save_notes(self, book_id, batch, notes):
+    def save_notes(self, book: Book, notes: list[Note]) -> None:
         with self.connection() as db:
             db.execute(
                 "INSERT OR REPLACE INTO notes VALUES (?, ?, ?)",
-                (book_id, batch, json.dumps([asdict(note) for note in notes])),
+                (book.id, book.next_batch - 1, json.dumps([asdict(note) for note in notes])),
             )
             db.execute(
-                "UPDATE books SET next_batch = ? WHERE id = ?", (batch + 1, book_id)
+                "UPDATE books SET next_batch = ? WHERE id = ?", (book.next_batch, book.id)
             )
 
-    def notes(self, book_id):
+    def notes(self, book_id: str) -> list[Note]:
         with self.connection() as db:
             rows = db.execute(
                 "SELECT body FROM notes WHERE book = ? ORDER BY batch", (book_id,)
             ).fetchall()
-        return [note for row in rows for note in json.loads(row["body"])]
+        return [note for row in rows for note in self.decode_notes(json.loads(row["body"]))]
 
-    def overview(self, book_id):
+    def overview(self, book_id: str) -> list[Note] | None:
         with self.connection() as db:
             row = db.execute("SELECT body FROM overviews WHERE book = ?", (book_id,)).fetchone()
         if row is None:
             return None
         body = json.loads(row["body"])
         if isinstance(body, list):
-            return body if len(body) <= 60 else None
-        return body["sections"]
+            return self.decode_notes(body) if len(body) <= 60 else None
+        return self.decode_notes(body["sections"])
 
-    def overview_error(self, book_id):
+    def overview_error(self, book_id: str) -> str | None:
         with self.connection() as db:
             row = db.execute(
                 "SELECT message FROM overview_errors WHERE book = ?", (book_id,)
             ).fetchone()
         return row["message"] if row else None
 
-    def save_overview_error(self, book_id, message):
+    def save_overview_error(self, book_id: str, message: str) -> None:
         with self.connection() as db:
             db.execute("INSERT OR REPLACE INTO overview_errors VALUES (?, ?)", (book_id, message))
 
-    def overview_groups(self, book_id, language):
+    def overview_groups(self, book_id: str, language: str) -> dict[int, list[Note]]:
         with self.connection() as db:
             rows = db.execute(
                 "SELECT batch, body FROM overview_groups WHERE book = ? AND language = ?",
                 (book_id, language),
             ).fetchall()
         return {
-            row["batch"]: self.decode_notes(row["body"])
-            for row in rows
+            row["batch"]: self.decode_notes(json.loads(row["body"])) for row in rows
         }
 
-    def overview_steps(self, book_id, language, batch):
+    def overview_steps(self, book_id: str, language: str, batch: int) -> dict[str, list[Note]]:
         with self.connection() as db:
             rows = db.execute(
                 "SELECT stage, body FROM overview_steps WHERE book = ? AND language = ? AND batch = ?",
                 (book_id, language, batch),
             ).fetchall()
-        return {row["stage"]: self.decode_notes(row["body"]) for row in rows}
+        return {row["stage"]: self.decode_notes(json.loads(row["body"])) for row in rows}
 
-    def save_overview_step(self, book_id, language, batch, stage, notes):
+    def save_overview_step(
+        self, book_id: str, language: str, batch: int, stage: str, notes: list[Note],
+    ) -> None:
         with self.connection() as db:
             db.execute(
                 "INSERT OR REPLACE INTO overview_steps VALUES (?, ?, ?, ?, ?)",
@@ -180,7 +203,7 @@ class Library:
             )
 
     @staticmethod
-    def decode_notes(body):
+    def decode_notes(items) -> list[Note]:
         return [
             Note(
                 note["title"], note["explanation"], tuple(note["evidence"]),
@@ -188,10 +211,10 @@ class Library:
                 WorkedExample(**note["example"]) if note.get("example") else None,
                 note.get("example_id"),
             )
-            for note in json.loads(body)
+            for note in items
         ]
 
-    def save_overview_group(self, book_id, language, batch, notes):
+    def save_overview_group(self, book_id: str, language: str, batch: int, notes: list[Note]) -> None:
         with self.connection() as db:
             db.execute(
                 "INSERT OR REPLACE INTO overview_groups VALUES (?, ?, ?, ?)",
@@ -202,7 +225,7 @@ class Library:
                 (book_id, language, batch),
             )
 
-    def save_overview(self, book_id, notes, language=None):
+    def save_overview(self, book_id: str, notes: list[Note], language: str | None = None) -> None:
         with self.connection() as db:
             db.execute(
                 "INSERT OR REPLACE INTO overviews VALUES (?, ?)",
