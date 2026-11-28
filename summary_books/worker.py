@@ -5,7 +5,7 @@ import time
 
 import pymupdf
 
-from .analysis import study_notes
+from .analysis import OpenAILimitError, study_notes
 from .domain import Passage
 from .storage import Library
 
@@ -72,6 +72,9 @@ def run():
                 continue
             try:
                 process(library, book)
+            except OpenAILimitError as error:
+                logging.warning("Book %s: %s", book["id"], error)
+                library.status(book["id"], "failed", str(error))
             except Exception:
                 logging.exception("Could not process book %s", book["id"])
                 library.status(

@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .analysis import answer_question
+from .analysis import OpenAILimitError, answer_question
 from .storage import Library
 from .use_cases import (
     AskBook,
@@ -66,6 +66,9 @@ def create_app(data_dir=None):
             error = None
         except BookNotFound:
             raise
+        except OpenAILimitError as limit:
+            answer = None
+            error = str(limit)
         except Exception:
             logging.exception("Could not answer question for book %s", book_id)
             answer = None
