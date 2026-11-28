@@ -5,7 +5,7 @@ import time
 
 import pymupdf
 
-from .analysis import ProviderLimitError, study_notes
+from .analysis import ProviderError, study_notes
 from .domain import Passage
 from .storage import Library
 
@@ -72,7 +72,7 @@ def run():
                 continue
             try:
                 process(library, book)
-            except ProviderLimitError as error:
+            except ProviderError as error:
                 logging.warning("Book %s: %s", book["id"], error)
                 library.status(book["id"], "failed", str(error))
             except Exception:

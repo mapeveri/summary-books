@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .analysis import ProviderLimitError, answer_question
+from .analysis import ProviderError, answer_question
 from .storage import Library
 from .use_cases import (
     AskBook,
@@ -66,7 +66,7 @@ def create_app(data_dir=None):
             error = None
         except BookNotFound:
             raise
-        except ProviderLimitError as limit:
+        except ProviderError as limit:
             answer = None
             error = str(limit)
         except Exception:

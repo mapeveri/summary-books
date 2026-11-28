@@ -1,12 +1,17 @@
 import json
 import os
-from urllib.error import HTTPError
+from time import sleep
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .domain import Note
 
 
-class ProviderLimitError(RuntimeError):
+class ProviderError(RuntimeError):
+    pass
+
+
+class ProviderLimitError(ProviderError):
     @classmethod
     def from_response(cls, response, provider):
         try:
@@ -14,6 +19,8 @@ class ProviderLimitError(RuntimeError):
                 payload = json.load(response)
         except (ValueError, OSError):
             payload = {}
+        if isinstance(payload, list) and payload:
+            payload = payload[0]
         error = payload.get("error") if isinstance(payload, dict) else None
         error = error if isinstance(error, dict) else {}
         code = error.get("code")
@@ -32,6 +39,36 @@ class ProviderLimitError(RuntimeError):
         if provider == "Gemini" and error.get("status") == "RESOURCE_EXHAUSTED":
             return cls("Gemini quota or rate limit reached. Check your project's usage and limits, then retry.")
         return cls(f"{provider} returned HTTP 429. Check API billing and rate limits before retrying.")
+
+
+def request_completion(request, provider):
+    timeout = 240
+    for delay in (1, 2, 4, None):
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                return json.load(response)
+        except HTTPError as response:
+            if response.code == 429:
+                raise ProviderLimitError.from_response(response, provider) from response
+            if response.code != 503:
+                raise
+            retry_after = response.headers.get("Retry-After") if response.headers else None
+            response.close()
+            if delay is None:
+                raise ProviderError(f"{provider} is temporarily unavailable. Try again later.") from response
+            if retry_after and retry_after.isascii() and retry_after.isdecimal():
+                delay = max(delay, int(retry_after))
+                if delay > 30:
+                    raise ProviderError(
+                        f"{provider} is temporarily unavailable. Wait at least {delay} seconds, then retry."
+                    ) from response
+            sleep(delay)
+        except (TimeoutError, URLError) as error:
+            if isinstance(error, URLError) and not isinstance(error.reason, TimeoutError):
+                raise
+            raise ProviderError(
+                f"{provider} did not respond within {timeout} seconds. Try again to resume."
+            ) from error
 
 
 def generate(passages, instruction):
@@ -74,13 +111,7 @@ def generate(passages, instruction):
         data=json.dumps(body).encode(),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
     )
-    try:
-        with urlopen(request, timeout=120) as response:
-            result = json.load(response)
-    except HTTPError as response:
-        if response.code != 429:
-            raise
-        raise ProviderLimitError.from_response(response, name) from response
+    result = request_completion(request, name)
     choice = result["choices"][0]
     if choice["finish_reason"] != "stop":
         raise ValueError("The AI did not complete its response.")
