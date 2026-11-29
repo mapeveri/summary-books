@@ -5,7 +5,7 @@ from email.message import Message
 from urllib.error import HTTPError
 from unittest.mock import patch
 
-from summary_books.adapters.ai import ProviderLimitError, study_notes
+from summary_books.infrastructure.ai import ProviderLimitError, study_notes
 
 
 def throttled_response(body, retry_after=None):
@@ -38,7 +38,7 @@ class AnalysisLimitsTest(unittest.TestCase):
 
     def assert_reports(self, response, message):
         with patch.dict("os.environ", SUMMARY_BOOKS_AI_PROVIDER="openai", OPENAI_API_KEY="test-key", OPENAI_MODEL="test-model"):
-            with patch("summary_books.adapters.ai.urlopen", side_effect=response) as send:
+            with patch("summary_books.infrastructure.ai.urlopen", side_effect=response) as send:
                 with self.assertRaisesRegex(ProviderLimitError, message):
                     study_notes([])
         send.assert_called_once()

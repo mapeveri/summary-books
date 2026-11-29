@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pymupdf
 
 from http_client import request, submit_form, upload_pdf
-from summary_books.adapters import ai
+from summary_books.infrastructure import ai
 from summary_books.application.analyze_book import AnalyzeNextBook
 from summary_books.application.errors import ProviderError
 from summary_books.bootstrap import LocalLibrary
@@ -36,7 +36,7 @@ class BookFlowTest(unittest.TestCase):
     def test_search_guide_and_answers_link_to_physical_pdf_page(self):
         with tempfile.TemporaryDirectory() as data, patch.dict("os.environ", {
             "SUMMARY_BOOKS_AI_PROVIDER": "openai", "OPENAI_API_KEY": "fixture", "OPENAI_MODEL": "fixture",
-        }), patch("summary_books.adapters.ai.request_completion", side_effect=completion):
+        }), patch("summary_books.infrastructure.ai.request_completion", side_effect=completion):
             app = create_app(data)
             uploaded = upload_pdf(app, "technical.pdf", technical_pdf())
             self.assertEqual(uploaded.status, 303)
@@ -99,7 +99,7 @@ class BookFlowTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as data, patch.dict("os.environ", {
             "SUMMARY_BOOKS_AI_PROVIDER": "openai", "OPENAI_API_KEY": "fixture", "OPENAI_MODEL": "fixture",
-        }), patch("summary_books.adapters.ai.request_completion", side_effect=summarize):
+        }), patch("summary_books.infrastructure.ai.request_completion", side_effect=summarize):
             app = create_app(data)
             location = upload_pdf(app, "technical.pdf", technical_pdf()).headers["location"]
             local = LocalLibrary.open(data)

@@ -1,10 +1,13 @@
 import logging
 from collections.abc import Callable
+from functools import partial
 
 from ..domain import Note, Passage
 from ..domain.guide import GuideMaterial, InvalidExampleCorrection, guide_ranges
 from .errors import ProviderError
 from .ports import Chapters, Guides, StudyAI
+
+GuideStep = Callable[[str, Callable[[], list[Note]], bool], list[Note]]
 
 
 class BuildGuide:
@@ -23,54 +26,65 @@ class BuildGuide:
             if index in completed:
                 self.logger.info("Resuming saved summary for PDF pages %s–%s", *material.pages)
                 sections.extend(completed[index])
-                continue
-            key = (book_id, language_code, index)
-            progress = self.guides.overview_steps(*key)
-
-            def step(stage: str, run: Callable[[], list[Note]], required: bool = False) -> list[Note]:
-                if stage in progress:
-                    return progress[stage]
-                self.logger.info("Summary %s for PDF pages %s–%s", stage, *material.pages)
-                notes = run()
-                if required and not notes:
-                    raise ProviderError(f"The AI returned no content during {stage}. Try again.")
-                self.guides.save_overview_step(*key, stage, notes)
-                return notes
-
-            reviewed = self.review_range(material, language, step)
-            self.guides.save_overview_group(*key, reviewed)
-            sections.extend(reviewed)
+            else:
+                sections.extend(self._build_range(book_id, language_code, index, material, language))
         return sections
 
-    def review_range(
-        self, material: GuideMaterial, language: str,
-        step: Callable[[str, Callable[[], list[Note]], bool], list[Note]],
+    def _build_range(
+        self, book_id: str, language_code: str, index: int, material: GuideMaterial, language: str,
     ) -> list[Note]:
+        key = (book_id, language_code, index)
+        progress = self.guides.overview_steps(*key)
+        step = partial(self._run_step, key, material.pages, progress)
+        reviewed = self._review_range(material, language, step)
+        self.guides.save_overview_group(*key, reviewed)
+        return reviewed
+
+    def _run_step(
+        self, key: tuple[str, str, int], pages: tuple[int, int], progress: dict[str, list[Note]],
+        stage: str, run: Callable[[], list[Note]], required: bool,
+    ) -> list[Note]:
+        if stage in progress:
+            return progress[stage]
+        self.logger.info("Summary %s for PDF pages %s–%s", stage, *pages)
+        notes = run()
+        if required and not notes:
+            raise ProviderError(f"The AI returned no content during {stage}. Try again.")
+        self.guides.save_overview_step(*key, stage, notes)
+        return notes
+
+    def _review_range(self, material: GuideMaterial, language: str, step: GuideStep) -> list[Note]:
         editor = self.editor
-        inventory = step("inventory", lambda: editor.build_inventory(material, language), True)
+        inventory = step("inventory", partial(editor.build_inventory, material, language), True)
         material = material.with_inventory(inventory)
-        examples = step("worked examples", lambda: editor.extract_examples(material, language), False)
+        examples = step("worked examples", partial(editor.extract_examples, material, language), False)
         material = material.with_examples(examples)
-        draft = step("draft", lambda: editor.write_guide(material, language), True)
-        findings = step("review", lambda: editor.review_guide(material, draft, language), False)
+        draft = step("draft", partial(editor.write_guide, material, language), True)
+        findings = step("review", partial(editor.review_guide, material, draft, language), False)
+        if findings:
+            material, draft = self._revise(material, draft, findings, language, step)
+            findings = step("final review", partial(editor.review_guide, material, draft, language), False)
+        return material.reviewed_sections(draft, findings)
 
+    def _revise(
+        self, material: GuideMaterial, draft: list[Note], findings: list[Note], language: str, step: GuideStep,
+    ) -> tuple[GuideMaterial, list[Note]]:
         prose = [finding for finding in findings if finding.example_id is None]
-        examples_to_correct = [finding for finding in findings if finding.example_id is not None]
+        examples = [finding for finding in findings if finding.example_id is not None]
         if prose:
-            draft = step("revision", lambda: editor.revise_guide(material, draft, prose, language), True)
-        if examples_to_correct:
+            draft = step("revision", partial(self.editor.revise_guide, material, draft, prose, language), True)
+        if examples:
             try:
-                material.example_targets(examples_to_correct)
-
-                def correct_examples():
-                    corrections = editor.correct_examples(material, examples_to_correct, language)
-                    material.correct_examples(examples_to_correct, corrections)
-                    return corrections
-
-                corrections = step("example corrections", correct_examples, True)
-                material = material.correct_examples(examples_to_correct, corrections)
+                material.example_targets(examples)
+                corrections = step(
+                    "example corrections", partial(self._example_corrections, material, examples, language), True,
+                )
+                material = material.correct_examples(examples, corrections)
             except InvalidExampleCorrection as error:
                 raise ProviderError(str(error)) from error
-        if findings:
-            findings = step("final review", lambda: editor.review_guide(material, draft, language), False)
-        return material.reviewed_sections(draft, findings)
+        return material, draft
+
+    def _example_corrections(self, material: GuideMaterial, findings: list[Note], language: str) -> list[Note]:
+        corrections = self.editor.correct_examples(material, findings, language)
+        material.correct_examples(findings, corrections)
+        return corrections

@@ -2,9 +2,12 @@ import fcntl
 import logging
 import time
 
-from .adapters import ai
+from .infrastructure import ai
 from .application.analyze_book import AnalyzeNextBook
 from .bootstrap import LocalLibrary
+
+
+QUEUE_POLL_INTERVAL_SECONDS = 1
 
 
 def run():
@@ -14,7 +17,7 @@ def run():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         while True:
             if not analyze.execute():
-                time.sleep(1)
+                time.sleep(QUEUE_POLL_INTERVAL_SECONDS)
 
 
 if __name__ == "__main__":

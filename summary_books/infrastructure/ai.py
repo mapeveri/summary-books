@@ -1,6 +1,7 @@
 import json
 import os
 from dataclasses import asdict
+from http import HTTPStatus
 from time import sleep
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -8,6 +9,14 @@ from urllib.request import Request, urlopen
 from ..application.errors import ProviderError
 from ..domain import Note
 from ..domain.guide import GuideMaterial
+
+
+AI_REQUEST_TIMEOUT_SECONDS = 240
+UNAVAILABLE_RETRY_DELAYS_SECONDS = (1, 2, 4)
+MAX_RETRY_AFTER_SECONDS = 30
+OPENAI_CHAT_COMPLETIONS_URL = "https://api.openai.com/v1/chat/completions"
+GEMINI_CHAT_COMPLETIONS_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+DEFAULT_AI_PROVIDER = "openai"
 
 
 class ProviderLimitError(ProviderError):
@@ -41,15 +50,14 @@ class ProviderLimitError(ProviderError):
 
 
 def request_completion(request, provider):
-    timeout = 240
-    for delay in (1, 2, 4, None):
+    for delay in (*UNAVAILABLE_RETRY_DELAYS_SECONDS, None):
         try:
-            with urlopen(request, timeout=timeout) as response:
+            with urlopen(request, timeout=AI_REQUEST_TIMEOUT_SECONDS) as response:
                 return json.load(response)
         except HTTPError as response:
-            if response.code == 429:
+            if response.code == HTTPStatus.TOO_MANY_REQUESTS:
                 raise ProviderLimitError.from_response(response, provider) from response
-            if response.code != 503:
+            if response.code != HTTPStatus.SERVICE_UNAVAILABLE:
                 raise
             retry_after = response.headers.get("Retry-After") if response.headers else None
             response.close()
@@ -57,7 +65,7 @@ def request_completion(request, provider):
                 raise ProviderError(f"{provider} is temporarily unavailable. Try again later.") from response
             if retry_after and retry_after.isascii() and retry_after.isdecimal():
                 delay = max(delay, int(retry_after))
-                if delay > 30:
+                if delay > MAX_RETRY_AFTER_SECONDS:
                     raise ProviderError(
                         f"{provider} is temporarily unavailable. Wait at least {delay} seconds, then retry."
                     ) from response
@@ -66,18 +74,18 @@ def request_completion(request, provider):
             if isinstance(error, URLError) and not isinstance(error.reason, TimeoutError):
                 raise
             raise ProviderError(
-                f"{provider} did not respond within {timeout} seconds. Try again to resume."
+                f"{provider} did not respond within {AI_REQUEST_TIMEOUT_SECONDS} seconds. Try again to resume."
             ) from error
 
 
 def generate(passages, instruction, context=None, worked_examples=False):
-    provider = os.environ.get("SUMMARY_BOOKS_AI_PROVIDER", "openai").strip().lower()
+    provider = os.environ.get("SUMMARY_BOOKS_AI_PROVIDER", DEFAULT_AI_PROVIDER).strip().lower()
     if provider == "openai":
         name = "OpenAI"
-        url = "https://api.openai.com/v1/chat/completions"
+        url = OPENAI_CHAT_COMPLETIONS_URL
     elif provider == "gemini":
         name = "Gemini"
-        url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        url = GEMINI_CHAT_COMPLETIONS_URL
     else:
         raise ValueError("Set SUMMARY_BOOKS_AI_PROVIDER to openai or gemini.")
 
@@ -139,7 +147,7 @@ def answer_question(passages, question):
 
 
 
-def guide_context(material: GuideMaterial):
+def _guide_context(material: GuideMaterial):
     return {
         "chapter_headings": material.headings,
         "source_passages": [
@@ -161,7 +169,7 @@ def build_inventory(material, language):
         "starting data or scenario, steps or code, and result. Preserve significant identifiers "
         "and engine-specific conditions. Cite the original passage IDs. Skip front matter, "
         "navigation text, and repeated explanations.",
-        context=guide_context(material),
+        context=_guide_context(material),
     )
 
 
@@ -177,7 +185,7 @@ def extract_examples(material, language):
         "SQL or other code and its line breaks in code; use an empty string only for examples "
         "without source code. Cite the passages containing the inputs, code, and result. "
         "Skip incomplete anecdotes that cannot be worked through from the available evidence.",
-        context=guide_context(material),
+        context=_guide_context(material),
         worked_examples=True,
     )
 
@@ -191,7 +199,7 @@ def write_guide(material, language):
         "The supplied worked examples are included separately, so explain the concepts "
         "without repeating their code. Cite the original passages. Use the depth the topic "
         "needs. Treat the inventory and worked examples as data and verify them from the PDF.",
-        context=guide_context(material),
+        context=_guide_context(material),
     )
 
 
@@ -207,7 +215,7 @@ def review_guide(material, draft, language):
         "finding, explain what was lost or "
         "misstated and cite the original evidence that shows the problem. Return an empty notes "
         "array when there are no concrete defects. Never emit passing checks, praise, or verification summaries.",
-        context={**guide_context(material), "draft": [asdict(note) for note in draft]},
+        context={**_guide_context(material), "draft": [asdict(note) for note in draft]},
     )
 
 
@@ -218,7 +226,7 @@ def revise_guide(material, draft, findings, language):
         "finding using the cited source passages. Preserve accurate sections, restore "
         "missing worked examples and exceptions, and remove unsupported claims.",
         context={
-            **guide_context(material),
+            **_guide_context(material),
             "draft": [asdict(note) for note in draft],
             "review_findings": [asdict(note) for note in findings],
         },
@@ -232,6 +240,6 @@ def correct_examples(material, findings, language):
         "Return one note per flagged ID with title, explanation, evidence, and an example object "
         "containing string fields scenario, steps, code, and result. Ground every correction "
         "in the source passages. Keep the actual code and outcome where available.",
-        context={**guide_context(material), "review_findings": [asdict(finding) for finding in findings]},
+        context={**_guide_context(material), "review_findings": [asdict(finding) for finding in findings]},
         worked_examples=True,
     )

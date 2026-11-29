@@ -1,6 +1,10 @@
 from dataclasses import dataclass, replace
 
 
+GUIDE_RANGE_MIN_CHARACTERS_AT_CHAPTER_BOUNDARY = 65000
+GUIDE_RANGE_MAX_CHARACTERS = 95000
+
+
 @dataclass(frozen=True)
 class Passage:
     id: int
@@ -113,17 +117,20 @@ def guide_ranges(passages: list[Passage], chapters: list[tuple[int, str]]):
     length = 0
     for passage in passages:
         at_boundary = current and current[-1].page != passage.page and passage.page in chapter_pages
-        if current and ((at_boundary and length >= 65000) or length >= 95000):
-            yield material_for(current, chapters)
+        if current and (
+            (at_boundary and length >= GUIDE_RANGE_MIN_CHARACTERS_AT_CHAPTER_BOUNDARY)
+            or length >= GUIDE_RANGE_MAX_CHARACTERS
+        ):
+            yield _material_for(current, chapters)
             current = []
             length = 0
         current.append(passage)
         length += len(passage.text)
     if current:
-        yield material_for(current, chapters)
+        yield _material_for(current, chapters)
 
 
-def material_for(sources: list[Passage], chapters: list[tuple[int, str]]) -> GuideMaterial:
+def _material_for(sources: list[Passage], chapters: list[tuple[int, str]]) -> GuideMaterial:
     first, last = sources[0].page, sources[-1].page
     active = next((entry for entry in reversed(chapters) if entry[0] <= first), None)
     headings = [entry for entry in chapters if first < entry[0] <= last]

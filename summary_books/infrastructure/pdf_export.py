@@ -4,6 +4,10 @@ from io import BytesIO
 import pymupdf
 
 
+PDF_PAGE_FORMAT = "a4"
+PDF_MARGIN_POINTS = 48
+
+
 def overview_pdf(book_name, notes, passages):
     sections = [f"<h1>{escape(book_name)}</h1>"]
     for note in notes:
@@ -30,8 +34,8 @@ def overview_pdf(book_name, notes, passages):
     )
     output = BytesIO()
     writer = pymupdf.DocumentWriter(output)
-    page = pymupdf.paper_rect("a4")
-    content = page + (48, 48, -48, -48)
+    page = pymupdf.paper_rect(PDF_PAGE_FORMAT)
+    content = page + (PDF_MARGIN_POINTS, PDF_MARGIN_POINTS, -PDF_MARGIN_POINTS, -PDF_MARGIN_POINTS)
     try:
         more = True
         while more:

@@ -1,6 +1,6 @@
-from .adapters import ai
-from .adapters.http import create_web_app
-from .adapters.pdf_export import overview_pdf
+from .infrastructure import ai
+from .infrastructure.http.routes import create_web_app
+from .infrastructure.pdf_export import overview_pdf
 from .bootstrap import LocalLibrary
 
 

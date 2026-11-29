@@ -6,6 +6,16 @@ from typing import BinaryIO, Iterator
 from .guide import Passage
 
 
+BYTES_PER_MEBIBYTE = 1024 * 1024
+PDF_HEADER_BYTES = 1024
+PDF_UPLOAD_CHUNK_BYTES = BYTES_PER_MEBIBYTE
+MAX_PDF_UPLOAD_MEBIBYTES = 100
+MAX_PDF_UPLOAD_BYTES = MAX_PDF_UPLOAD_MEBIBYTES * BYTES_PER_MEBIBYTE
+PDF_SIGNATURE = b"%PDF-"
+DEFAULT_PDF_FILENAME = "Book.pdf"
+STUDY_BATCH_MAX_CHARACTERS = 9000
+
+
 class AnalysisState(str, Enum):
     QUEUED = "queued"
     RUNNING = "running"
@@ -65,18 +75,18 @@ class PdfUpload:
 
     @classmethod
     def receive(cls, filename: str | None, stream: BinaryIO) -> "PdfUpload":
-        return cls(PurePath(filename or "Book.pdf").name, stream)
+        return cls(PurePath(filename or DEFAULT_PDF_FILENAME).name, stream)
 
     def chunks(self) -> Iterator[bytes]:
-        header = self.stream.read(1024)
-        if b"%PDF-" not in header:
+        header = self.stream.read(PDF_HEADER_BYTES)
+        if PDF_SIGNATURE not in header:
             raise InvalidUpload("Select a PDF file.")
         size = len(header)
         yield header
-        while chunk := self.stream.read(1024 * 1024):
+        while chunk := self.stream.read(PDF_UPLOAD_CHUNK_BYTES):
             size += len(chunk)
-            if size > 100 * 1024 * 1024:
-                raise InvalidUpload("The PDF exceeds 100 MB.")
+            if size > MAX_PDF_UPLOAD_BYTES:
+                raise InvalidUpload(f"The PDF exceeds {MAX_PDF_UPLOAD_MEBIBYTES} MB.")
             yield chunk
 
 
@@ -85,7 +95,7 @@ def study_batches(passages: list[Passage]) -> list[list[Passage]]:
     current: list[Passage] = []
     length = 0
     for passage in passages:
-        if current and length + len(passage.text) > 9000:
+        if current and length + len(passage.text) > STUDY_BATCH_MAX_CHARACTERS:
             batches.append(current)
             current = []
             length = 0

@@ -1,4 +1,5 @@
 import logging
+from http import HTTPStatus
 from pathlib import Path
 from uuid import UUID
 
@@ -7,14 +8,15 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from ..application.build_guide import BuildGuide
-from ..application.errors import (
+from ...application.build_guide import BuildGuide
+from ...application.errors import (
     BookNotFound, OverviewGenerationFailed, OverviewUnavailable, PdfPageNotFound, ProviderError,
 )
-from ..application.ports import Books, Documents, GuideExport, Guides, StudyAI
-from ..domain import InvalidUpload
-from ..domain.languages import OVERVIEW_LANGUAGES
-from ..application.use_cases import (
+from ...application.ports import Books, Documents, GuideExport, Guides, StudyAI
+from ...domain import InvalidUpload
+from ...domain.languages import OVERVIEW_LANGUAGES
+from ...application.use_cases import (
+    FIRST_GUIDE_PAGE,
     AskBook,
     DownloadBookOverview,
     GenerateBookOverview,
@@ -26,15 +28,22 @@ from ..application.use_cases import (
     ViewBook,
 )
 
-ROOT = Path(__file__).parent.parent
-templates = Jinja2Templates(directory=ROOT / "templates")
+HTTP_ASSETS_DIRECTORY = Path(__file__).parent
+TEMPLATES_DIRECTORY = HTTP_ASSETS_DIRECTORY / "templates"
+STATIC_DIRECTORY = HTTP_ASSETS_DIRECTORY / "static"
+QUESTION_MIN_LENGTH = 1
+QUESTION_MAX_LENGTH = 1000
+PDF_MEDIA_TYPE = "application/pdf"
+PAGE_IMAGE_MEDIA_TYPE = "image/png"
+
+templates = Jinja2Templates(directory=TEMPLATES_DIRECTORY)
 
 
 def create_web_app(
     books: Books, guides: Guides, documents: Documents, ai: StudyAI, export: GuideExport,
 ) -> FastAPI:
     app = FastAPI(title="Summary Books")
-    app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+    app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
     list_books = ListBooks(books)
     upload_book = UploadBook(books, documents)
     view_book = ViewBook(books, guides)
@@ -46,17 +55,17 @@ def create_web_app(
     generate_overview = GenerateBookOverview(books, guides, documents, BuildGuide(ai, guides, logger))
     download_overview = DownloadBookOverview(books, guides, export)
 
-    def book_context(book_id, query="", guide_page=1):
+    def book_context(book_id, query="", guide_page=FIRST_GUIDE_PAGE):
         view = view_book.execute(str(book_id), query, guide_page)
         return {**vars(view), "missing": view.book.missing, "overview_languages": OVERVIEW_LANGUAGES}
 
     @app.exception_handler(BookNotFound)
     async def book_not_found(request, error):
-        return JSONResponse({"detail": "Book not found"}, status_code=404)
+        return JSONResponse({"detail": "Book not found"}, status_code=HTTPStatus.NOT_FOUND)
 
     @app.exception_handler(PdfPageNotFound)
     async def page_not_found(request, error):
-        return JSONResponse({"detail": "PDF page not found"}, status_code=404)
+        return JSONResponse({"detail": "PDF page not found"}, status_code=HTTPStatus.NOT_FOUND)
 
     def render(request, name, **context):
         return templates.TemplateResponse(request=request, name=name, context=context)
@@ -71,14 +80,14 @@ def create_web_app(
             book_id = upload_book.execute(file.file, file.filename)
         except InvalidUpload as error:
             return render(request, "home.html", books=list_books.execute(), error=str(error))
-        return RedirectResponse(f"/books/{book_id}", status_code=303)
+        return RedirectResponse(f"/books/{book_id}", status_code=HTTPStatus.SEE_OTHER)
 
     @app.get("/books/{book_id}")
-    def book_view(request: Request, book_id: UUID, q: str = "", guide_page: int = 1):
+    def book_view(request: Request, book_id: UUID, q: str = "", guide_page: int = FIRST_GUIDE_PAGE):
         return render(request, "book.html", **book_context(book_id, q, guide_page))
 
     @app.post("/books/{book_id}/ask")
-    def ask(request: Request, book_id: UUID, question: str = Form(min_length=1, max_length=1000)):
+    def ask(request: Request, book_id: UUID, question: str = Form(min_length=QUESTION_MIN_LENGTH, max_length=QUESTION_MAX_LENGTH)):
         try:
             answer = ask_book.execute(str(book_id), question)
             error = None
@@ -109,43 +118,43 @@ def create_web_app(
             if not isinstance(error.__cause__, ProviderError):
                 logging.exception("Could not generate summary for %s", book_id)
             return render(request, "book.html", **book_context(book_id))
-        return RedirectResponse(f"/books/{book_id}#overview", status_code=303)
+        return RedirectResponse(f"/books/{book_id}#overview", status_code=HTTPStatus.SEE_OTHER)
 
     @app.get("/books/{book_id}/overview.pdf")
     def download_overview_pdf(book_id: UUID):
         try:
             content = download_overview.execute(str(book_id))
         except OverviewUnavailable as error:
-            return JSONResponse({"detail": str(error)}, status_code=404)
+            return JSONResponse({"detail": str(error)}, status_code=HTTPStatus.NOT_FOUND)
         return Response(
-            content, media_type="application/pdf",
+            content, media_type=PDF_MEDIA_TYPE,
             headers={"Content-Disposition": 'attachment; filename="book-overview.pdf"'},
         )
 
     @app.get("/books/{book_id}/pages/{page}.pdf")
     def pdf_page(book_id: UUID, page: int):
         return Response(
-            open_page.execute(str(book_id), page), media_type="application/pdf",
+            open_page.execute(str(book_id), page), media_type=PDF_MEDIA_TYPE,
             headers={"X-Content-Type-Options": "nosniff"},
         )
 
     @app.get("/books/{book_id}/pages/{page}.png")
     def pdf_page_preview(book_id: UUID, page: int):
         return Response(
-            open_page.execute(str(book_id), page, preview=True), media_type="image/png",
+            open_page.execute(str(book_id), page, preview=True), media_type=PAGE_IMAGE_MEDIA_TYPE,
             headers={"X-Content-Type-Options": "nosniff"},
         )
 
     @app.get("/books/{book_id}/pdf")
     def pdf(book_id: UUID):
         return FileResponse(
-            open_pdf.execute(str(book_id)), media_type="application/pdf",
+            open_pdf.execute(str(book_id)), media_type=PDF_MEDIA_TYPE,
             headers={"X-Content-Type-Options": "nosniff"},
         )
 
     @app.post("/books/{book_id}/retry")
     def retry(book_id: UUID):
         retry_analysis.execute(str(book_id))
-        return RedirectResponse(f"/books/{book_id}", status_code=303)
+        return RedirectResponse(f"/books/{book_id}", status_code=HTTPStatus.SEE_OTHER)
 
     return app
