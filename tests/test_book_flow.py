@@ -8,7 +8,7 @@ import pymupdf
 
 from http_client import request, submit_form, upload_pdf
 from summary_books.infrastructure.chat_completions_editor import ChatCompletionsEditor
-from summary_books.application.analyze_book import AnalyzeNextBook
+from summary_books.application.use_cases.analyze_next_book import AnalyzeNextBook
 from summary_books.application.errors import ProviderError
 from summary_books.bootstrap import LocalLibrary
 from summary_books.web import create_app

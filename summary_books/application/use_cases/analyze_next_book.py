@@ -1,8 +1,8 @@
 import logging
 
-from ..domain import Book, Passage, study_batches
-from .errors import ProviderError
-from .ports import BookRepository, PdfReader, StudyEditor
+from ...domain import Book, Passage, study_batches
+from ..errors import ProviderError
+from ..ports import BookRepository, PdfReader, StudyEditor
 
 
 class AnalyzeNextBook:

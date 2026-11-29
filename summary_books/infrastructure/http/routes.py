@@ -8,25 +8,21 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from ...application.build_guide import BuildGuide
 from ...application.errors import (
     BookNotFound, OverviewGenerationFailed, OverviewUnavailable, PdfPageNotFound, ProviderError,
 )
 from ...application.ports import BookRepository, GuidePdfWriter, GuideRepository, PdfReader, PdfUploader, StudyEditor
 from ...domain import InvalidUpload
 from ...domain.languages import OVERVIEW_LANGUAGES
-from ...application.use_cases import (
-    FIRST_GUIDE_PAGE,
-    AskBook,
-    DownloadBookOverview,
-    GenerateBookOverview,
-    ListBooks,
-    OpenBookPage,
-    OpenBookPdf,
-    RetryBookAnalysis,
-    UploadBook,
-    ViewBook,
-)
+from ...application.use_cases.ask_book import AskBook
+from ...application.use_cases.download_book_overview import DownloadBookOverview
+from ...application.use_cases.generate_book_overview import GenerateBookOverview
+from ...application.use_cases.list_books import ListBooks
+from ...application.use_cases.open_book_page import OpenBookPage
+from ...application.use_cases.open_book_pdf import OpenBookPdf
+from ...application.use_cases.retry_book_analysis import RetryBookAnalysis
+from ...application.use_cases.upload_book import UploadBook
+from ...application.use_cases.view_book import FIRST_GUIDE_PAGE, ViewBook
 
 HTTP_ASSETS_DIRECTORY = Path(__file__).parent
 TEMPLATES_DIRECTORY = HTTP_ASSETS_DIRECTORY / "templates"
@@ -57,7 +53,7 @@ def create_web_app(
     retry_analysis = RetryBookAnalysis(books)
     open_page = OpenBookPage(books, reader)
     logger = logging.getLogger("uvicorn.error")
-    generate_overview = GenerateBookOverview(books, guides, reader, BuildGuide(editor, guides, logger))
+    generate_overview = GenerateBookOverview(books, guides, reader, editor, logger)
     download_overview = DownloadBookOverview(books, guides, writer)
 
     def book_context(book_id, query="", guide_page=FIRST_GUIDE_PAGE):

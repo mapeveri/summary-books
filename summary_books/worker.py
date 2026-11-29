@@ -3,7 +3,7 @@ import logging
 import time
 
 from .infrastructure.chat_completions_editor import ChatCompletionsEditor
-from .application.analyze_book import AnalyzeNextBook
+from .application.use_cases.analyze_next_book import AnalyzeNextBook
 from .bootstrap import LocalLibrary
 
 

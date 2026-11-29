@@ -2,21 +2,57 @@ import logging
 from collections.abc import Callable
 from functools import partial
 
-from ..domain import Note, Passage
-from ..domain.guide import GuideMaterial, InvalidExampleCorrection, guide_ranges
-from .errors import ProviderError
-from .ports import Chapters, GuideRepository, StudyEditor
+from ...domain import AnalysisState, Note, Passage
+from ...domain.guide import GuideMaterial, InvalidExampleCorrection, guide_ranges
+from ...domain.languages import OVERVIEW_LANGUAGES
+from ..book_lookup import require_book
+from ..errors import OverviewGenerationFailed, OverviewUnavailable, ProviderError
+from ..ports import BookRepository, Chapters, GuideRepository, PdfReader, StudyEditor
 
 GuideStep = Callable[[str, Callable[[], list[Note]], bool], list[Note]]
 
 
-class BuildGuide:
-    def __init__(self, editor: StudyEditor, guides: GuideRepository, logger: logging.Logger):
-        self.editor = editor
+class GenerateBookOverview:
+    def __init__(
+        self, books: BookRepository, guides: GuideRepository, reader: PdfReader,
+        editor: StudyEditor, logger: logging.Logger,
+    ):
+        self.book_repository = books
         self.guide_repository = guides
+        self.reader = reader
+        self.editor = editor
         self.logger = logger
 
-    def execute(
+    def execute(self, book_id: str, language_code: str) -> None:
+        book = require_book(self.book_repository, book_id)
+        if book.state != AnalysisState.READY:
+            raise OverviewUnavailable("The overview is available after analysis finishes.")
+        language = OVERVIEW_LANGUAGES.get(language_code)
+        if language is None:
+            raise OverviewUnavailable("Choose a language for the overview.")
+        passages = self.book_repository.passages(book_id)
+        if not passages:
+            raise OverviewUnavailable("There are no cited notes to summarize.")
+        overview = self._build(book_id, passages, language_code, language[1])
+        self.guide_repository.save_overview(book_id, overview, language_code)
+
+    def _build(self, book_id: str, passages: list[Passage], language_code: str, language: str) -> list[Note]:
+        try:
+            overview = self._build_sections(
+                book_id, passages, self.reader.chapters(book_id), language_code, language,
+            )
+            if not overview:
+                raise ProviderError("The AI did not return a usable guide. Try again.")
+            return overview
+        except Exception as error:
+            message = (
+                str(error) if isinstance(error, ProviderError)
+                else "The AI could not generate the summary. Check the server log for details."
+            )
+            self.guide_repository.save_overview_error(book_id, message)
+            raise OverviewGenerationFailed(message) from error
+
+    def _build_sections(
         self, book_id: str, passages: list[Passage], chapters: Chapters,
         language_code: str, language: str,
     ) -> list[Note]:
