@@ -12,7 +12,7 @@ from ...application.build_guide import BuildGuide
 from ...application.errors import (
     BookNotFound, OverviewGenerationFailed, OverviewUnavailable, PdfPageNotFound, ProviderError,
 )
-from ...application.ports import Books, Documents, GuideExport, Guides, StudyAI
+from ...application.ports import BookRepository, GuidePdfWriter, GuideRepository, PdfReader, PdfUploader, StudyEditor
 from ...domain import InvalidUpload
 from ...domain.languages import OVERVIEW_LANGUAGES
 from ...application.use_cases import (
@@ -40,20 +40,25 @@ templates = Jinja2Templates(directory=TEMPLATES_DIRECTORY)
 
 
 def create_web_app(
-    books: Books, guides: Guides, documents: Documents, ai: StudyAI, export: GuideExport,
+    books: BookRepository,
+    guides: GuideRepository,
+    reader: PdfReader,
+    uploader: PdfUploader,
+    editor: StudyEditor,
+    writer: GuidePdfWriter,
 ) -> FastAPI:
     app = FastAPI(title="Summary Books")
     app.mount("/static", StaticFiles(directory=STATIC_DIRECTORY), name="static")
     list_books = ListBooks(books)
-    upload_book = UploadBook(books, documents)
+    upload_book = UploadBook(books, uploader)
     view_book = ViewBook(books, guides)
-    ask_book = AskBook(books, ai)
-    open_pdf = OpenBookPdf(books, documents)
+    ask_book = AskBook(books, editor)
+    open_pdf = OpenBookPdf(books, reader)
     retry_analysis = RetryBookAnalysis(books)
-    open_page = OpenBookPage(books, documents)
+    open_page = OpenBookPage(books, reader)
     logger = logging.getLogger("uvicorn.error")
-    generate_overview = GenerateBookOverview(books, guides, documents, BuildGuide(ai, guides, logger))
-    download_overview = DownloadBookOverview(books, guides, export)
+    generate_overview = GenerateBookOverview(books, guides, reader, BuildGuide(editor, guides, logger))
+    download_overview = DownloadBookOverview(books, guides, writer)
 
     def book_context(book_id, query="", guide_page=FIRST_GUIDE_PAGE):
         view = view_book.execute(str(book_id), query, guide_page)

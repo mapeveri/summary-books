@@ -53,8 +53,8 @@ Open <http://127.0.0.1:8000>. The app and worker share the `data/` directory by 
 ## Architecture
 
 - `summary_books/domain/` owns book analysis transitions, source passages, citations, worked examples, and guide review rules.
-- `summary_books/application/` coordinates use cases through ports for repositories, documents, AI, and PDF export.
-- `summary_books/infrastructure/` implements those ports with SQLite, local PDF files, and OpenAI or Gemini. The FastAPI routes, Jinja templates, and static assets live together in `summary_books/infrastructure/http/`.
+- `summary_books/application/` coordinates use cases through explicit repository, reader, uploader, editor, and writer ports.
+- `summary_books/infrastructure/` implements those ports with `SQLiteLibraryRepository`, `LocalPdfReader`, `LocalPdfUploader`, `ChatCompletionsEditor`, and `PyMuPDFGuideWriter`. The FastAPI routes, Jinja templates, and static assets live together in `summary_books/infrastructure/http/`.
 - `summary_books/web.py` and `summary_books/worker.py` wire dependencies for the existing entry points.
 
 Run the test suite with `python -m unittest discover -s tests` inside the virtual environment.

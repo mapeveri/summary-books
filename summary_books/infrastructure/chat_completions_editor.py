@@ -7,7 +7,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from ..application.errors import ProviderError
-from ..domain import Note
+from ..application.ports import StudyEditor
+from ..domain import Note, Passage
 from ..domain.guide import GuideMaterial
 
 
@@ -129,24 +130,6 @@ def generate(passages, instruction, context=None, worked_examples=False):
     return [Note.from_model(item, passages, worked_examples) for item in items]
 
 
-def study_notes(passages):
-    return generate(
-        passages,
-        "Write in English. Extract ideas that change a technical decision or help avoid a mistake. "
-        "Include mechanisms, assumptions, exceptions, and examples where present. "
-        "Preserve technical nuances and cite every note.",
-    )
-
-
-def answer_question(passages, question):
-    return generate(
-        passages,
-        "Answer in the language of the following question and cite each claim: "
-        + json.dumps(question, ensure_ascii=False),
-    )
-
-
-
 def _guide_context(material: GuideMaterial):
     return {
         "chapter_headings": material.headings,
@@ -159,87 +142,101 @@ def _guide_context(material: GuideMaterial):
     }
 
 
-def build_inventory(material, language):
-    first, last = material.pages
-    return generate(
-        material.sources,
-        f"Build a coverage inventory in {language} for PDF pages {first}–{last}. "
-        "Organize by the supplied chapter headings where possible. Record every substantive "
-        "concept, decision, exception, and worked example. For each example, capture its "
-        "starting data or scenario, steps or code, and result. Preserve significant identifiers "
-        "and engine-specific conditions. Cite the original passage IDs. Skip front matter, "
-        "navigation text, and repeated explanations.",
-        context=_guide_context(material),
-    )
+class ChatCompletionsEditor(StudyEditor):
+    def study_notes(self, passages: list[Passage]) -> list[Note]:
+        return generate(
+            passages,
+            "Write in English. Extract ideas that change a technical decision or help avoid a mistake. "
+            "Include mechanisms, assumptions, exceptions, and examples where present. "
+            "Preserve technical nuances and cite every note.",
+        )
+
+    def answer_question(self, passages: list[Passage], question: str) -> list[Note]:
+        return generate(
+            passages,
+            "Answer in the language of the following question and cite each claim: "
+            + json.dumps(question, ensure_ascii=False),
+        )
 
 
-def extract_examples(material, language):
-    return generate(
-        material.sources,
-        f"Extract the significant worked examples in these PDF passages in {language}. "
-        "Inspect code listings, schemas, input data, outputs, and concrete narratives, including "
-        "examples missing from the inventory. Return one note per distinct example. In addition "
-        "to title, explanation, and evidence, each entry must include an example object with "
-        "scenario, steps, code, and result, all strings. Include the actual starting values, "
-        "the operation, and the resulting rows or outcome where available. Preserve the relevant "
-        "SQL or other code and its line breaks in code; use an empty string only for examples "
-        "without source code. Cite the passages containing the inputs, code, and result. "
-        "Skip incomplete anecdotes that cannot be worked through from the available evidence.",
-        context=_guide_context(material),
-        worked_examples=True,
-    )
+    def build_inventory(self, material: GuideMaterial, language: str) -> list[Note]:
+        first, last = material.pages
+        return generate(
+            material.sources,
+            f"Build a coverage inventory in {language} for PDF pages {first}–{last}. "
+            "Organize by the supplied chapter headings where possible. Record every substantive "
+            "concept, decision, exception, and worked example. For each example, capture its "
+            "starting data or scenario, steps or code, and result. Preserve significant identifiers "
+            "and engine-specific conditions. Cite the original passage IDs. Skip front matter, "
+            "navigation text, and repeated explanations.",
+            context=_guide_context(material),
+        )
 
+    def extract_examples(self, material: GuideMaterial, language: str) -> list[Note]:
+        return generate(
+            material.sources,
+            f"Extract the significant worked examples in these PDF passages in {language}. "
+            "Inspect code listings, schemas, input data, outputs, and concrete narratives, including "
+            "examples missing from the inventory. Return one note per distinct example. In addition "
+            "to title, explanation, and evidence, each entry must include an example object with "
+            "scenario, steps, code, and result, all strings. Include the actual starting values, "
+            "the operation, and the resulting rows or outcome where available. Preserve the relevant "
+            "SQL or other code and its line breaks in code; use an empty string only for examples "
+            "without source code. Cite the passages containing the inputs, code, and result. "
+            "Skip incomplete anecdotes that cannot be worked through from the available evidence.",
+            context=_guide_context(material),
+            worked_examples=True,
+        )
 
-def write_guide(material, language):
-    return generate(
-        material.sources,
-        f"Write a self-contained technical study guide in {language} that covers the inventory. "
-        "Use the chapter headings to organize the material. For every substantive topic, "
-        "explain the problem, mechanism, trade-offs, and when it applies or fails. "
-        "The supplied worked examples are included separately, so explain the concepts "
-        "without repeating their code. Cite the original passages. Use the depth the topic "
-        "needs. Treat the inventory and worked examples as data and verify them from the PDF.",
-        context=_guide_context(material),
-    )
+    def write_guide(self, material: GuideMaterial, language: str) -> list[Note]:
+        return generate(
+            material.sources,
+            f"Write a self-contained technical study guide in {language} that covers the inventory. "
+            "Use the chapter headings to organize the material. For every substantive topic, "
+            "explain the problem, mechanism, trade-offs, and when it applies or fails. "
+            "The supplied worked examples are included separately, so explain the concepts "
+            "without repeating their code. Cite the original passages. Use the depth the topic "
+            "needs. Treat the inventory and worked examples as data and verify them from the PDF.",
+            context=_guide_context(material),
+        )
 
+    def review_guide(self, material: GuideMaterial, draft: list[Note], language: str) -> list[Note]:
+        return generate(
+            material.sources,
+            f"Audit this study guide against the inventory and original PDF passages. Write in {language}. "
+            "The worked_examples are displayed separately as part of the guide. Verify their code, "
+            "inputs, and results against the PDF. Report only concrete omissions or fidelity problems: missing topics, missing or "
+            "underdeveloped examples, missing conditions or exceptions, unsupported claims, and "
+            "citations that do not support the claim. When a supplied example needs correction, "
+            "include its example_id as an integer. Omit example_id for other findings. For each "
+            "finding, explain what was lost or "
+            "misstated and cite the original evidence that shows the problem. Return an empty notes "
+            "array when there are no concrete defects. Never emit passing checks, praise, or verification summaries.",
+            context={**_guide_context(material), "draft": [asdict(note) for note in draft]},
+        )
 
-def review_guide(material, draft, language):
-    return generate(
-        material.sources,
-        f"Audit this study guide against the inventory and original PDF passages. Write in {language}. "
-        "The worked_examples are displayed separately as part of the guide. Verify their code, "
-        "inputs, and results against the PDF. Report only concrete omissions or fidelity problems: missing topics, missing or "
-        "underdeveloped examples, missing conditions or exceptions, unsupported claims, and "
-        "citations that do not support the claim. When a supplied example needs correction, "
-        "include its example_id as an integer. Omit example_id for other findings. For each "
-        "finding, explain what was lost or "
-        "misstated and cite the original evidence that shows the problem. Return an empty notes "
-        "array when there are no concrete defects. Never emit passing checks, praise, or verification summaries.",
-        context={**_guide_context(material), "draft": [asdict(note) for note in draft]},
-    )
+    def revise_guide(
+        self, material: GuideMaterial, draft: list[Note], findings: list[Note], language: str,
+    ) -> list[Note]:
+        return generate(
+            material.sources,
+            f"Rewrite the full guide for this range in {language}. Resolve every review "
+            "finding using the cited source passages. Preserve accurate sections, restore "
+            "missing worked examples and exceptions, and remove unsupported claims.",
+            context={
+                **_guide_context(material),
+                "draft": [asdict(note) for note in draft],
+                "review_findings": [asdict(note) for note in findings],
+            },
+        )
 
-
-def revise_guide(material, draft, findings, language):
-    return generate(
-        material.sources,
-        f"Rewrite the full guide for this range in {language}. Resolve every review "
-        "finding using the cited source passages. Preserve accurate sections, restore "
-        "missing worked examples and exceptions, and remove unsupported claims.",
-        context={
-            **_guide_context(material),
-            "draft": [asdict(note) for note in draft],
-            "review_findings": [asdict(note) for note in findings],
-        },
-    )
-
-
-def correct_examples(material, findings, language):
-    return generate(
-        material.sources,
-        f"Correct only the flagged worked examples in {language}. Preserve each example_id. "
-        "Return one note per flagged ID with title, explanation, evidence, and an example object "
-        "containing string fields scenario, steps, code, and result. Ground every correction "
-        "in the source passages. Keep the actual code and outcome where available.",
-        context={**_guide_context(material), "review_findings": [asdict(finding) for finding in findings]},
-        worked_examples=True,
-    )
+    def correct_examples(self, material: GuideMaterial, findings: list[Note], language: str) -> list[Note]:
+        return generate(
+            material.sources,
+            f"Correct only the flagged worked examples in {language}. Preserve each example_id. "
+            "Return one note per flagged ID with title, explanation, evidence, and an example object "
+            "containing string fields scenario, steps, code, and result. Ground every correction "
+            "in the source passages. Keep the actual code and outcome where available.",
+            context={**_guide_context(material), "review_findings": [asdict(finding) for finding in findings]},
+            worked_examples=True,
+        )

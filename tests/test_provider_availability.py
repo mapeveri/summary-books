@@ -5,7 +5,7 @@ from email.message import Message
 from urllib.error import HTTPError
 from unittest.mock import patch
 
-from summary_books.infrastructure.ai import ProviderError, study_notes
+from summary_books.infrastructure.chat_completions_editor import ChatCompletionsEditor, ProviderError
 
 
 def unavailable(retry_after=None):
@@ -27,18 +27,18 @@ class ProviderAvailabilityTest(unittest.TestCase):
 
     def test_retries_a_temporary_failure_and_reads_the_successful_response(self):
         completion = {"choices": [{"finish_reason": "stop", "message": {"content": '{"notes":[]}'}}]}
-        with patch("summary_books.infrastructure.ai.sleep") as wait:
-            with patch("summary_books.infrastructure.ai.urlopen", side_effect=[
+        with patch("summary_books.infrastructure.chat_completions_editor.sleep") as wait:
+            with patch("summary_books.infrastructure.chat_completions_editor.urlopen", side_effect=[
                 unavailable("5"), io.BytesIO(json.dumps(completion).encode())
             ]) as send:
-                self.assertEqual(study_notes([]), [])
+                self.assertEqual(ChatCompletionsEditor().study_notes([]), [])
         wait.assert_called_once_with(5)
         self.assertEqual(send.call_count, 2)
 
     def test_stops_after_three_retries(self):
-        with patch("summary_books.infrastructure.ai.sleep") as wait:
-            with patch("summary_books.infrastructure.ai.urlopen", side_effect=[unavailable() for _ in range(4)]) as send:
+        with patch("summary_books.infrastructure.chat_completions_editor.sleep") as wait:
+            with patch("summary_books.infrastructure.chat_completions_editor.urlopen", side_effect=[unavailable() for _ in range(4)]) as send:
                 with self.assertRaisesRegex(ProviderError, "Gemini is temporarily unavailable"):
-                    study_notes([])
+                    ChatCompletionsEditor().study_notes([])
         self.assertEqual([call.args[0] for call in wait.call_args_list], [1, 2, 4])
         self.assertEqual(send.call_count, 4)

@@ -5,22 +5,22 @@ from functools import partial
 from ..domain import Note, Passage
 from ..domain.guide import GuideMaterial, InvalidExampleCorrection, guide_ranges
 from .errors import ProviderError
-from .ports import Chapters, Guides, StudyAI
+from .ports import Chapters, GuideRepository, StudyEditor
 
 GuideStep = Callable[[str, Callable[[], list[Note]], bool], list[Note]]
 
 
 class BuildGuide:
-    def __init__(self, editor: StudyAI, guides: Guides, logger: logging.Logger):
+    def __init__(self, editor: StudyEditor, guides: GuideRepository, logger: logging.Logger):
         self.editor = editor
-        self.guides = guides
+        self.guide_repository = guides
         self.logger = logger
 
     def execute(
         self, book_id: str, passages: list[Passage], chapters: Chapters,
         language_code: str, language: str,
     ) -> list[Note]:
-        completed = self.guides.overview_groups(book_id, language_code)
+        completed = self.guide_repository.overview_groups(book_id, language_code)
         sections = []
         for index, material in enumerate(guide_ranges(passages, chapters)):
             if index in completed:
@@ -34,10 +34,10 @@ class BuildGuide:
         self, book_id: str, language_code: str, index: int, material: GuideMaterial, language: str,
     ) -> list[Note]:
         key = (book_id, language_code, index)
-        progress = self.guides.overview_steps(*key)
+        progress = self.guide_repository.overview_steps(*key)
         step = partial(self._run_step, key, material.pages, progress)
         reviewed = self._review_range(material, language, step)
-        self.guides.save_overview_group(*key, reviewed)
+        self.guide_repository.save_overview_group(*key, reviewed)
         return reviewed
 
     def _run_step(
@@ -50,7 +50,7 @@ class BuildGuide:
         notes = run()
         if required and not notes:
             raise ProviderError(f"The AI returned no content during {stage}. Try again.")
-        self.guides.save_overview_step(*key, stage, notes)
+        self.guide_repository.save_overview_step(*key, stage, notes)
         return notes
 
     def _review_range(self, material: GuideMaterial, language: str, step: GuideStep) -> list[Note]:

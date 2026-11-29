@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
+from ..application.ports import BookRepository, GuideRepository
 from ..domain import Note, Passage, WorkedExample
 from ..domain.book import AnalysisState, Book
 
@@ -16,7 +17,7 @@ SEARCH_RESULT_LIMIT = 12
 LEGACY_OVERVIEW_MAX_SECTIONS = 60
 
 
-class Library:
+class SQLiteLibraryRepository(BookRepository, GuideRepository):
     def __init__(self, root: Path | str):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)

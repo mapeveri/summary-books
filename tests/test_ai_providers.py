@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from summary_books.infrastructure.ai import study_notes
+from summary_books.infrastructure.chat_completions_editor import ChatCompletionsEditor
 
 
 class AIProvidersTest(unittest.TestCase):
@@ -27,8 +27,8 @@ class AIProvidersTest(unittest.TestCase):
                     env["SUMMARY_BOOKS_AI_PROVIDER"] = provider
                 body = {"choices": [{"finish_reason": "stop", "message": {"content": '{"notes":[]}'}}]}
                 with patch.dict("os.environ", env, clear=True):
-                    with patch("summary_books.infrastructure.ai.urlopen", return_value=io.BytesIO(json.dumps(body).encode())) as send:
-                        self.assertEqual(study_notes([]), [])
+                    with patch("summary_books.infrastructure.chat_completions_editor.urlopen", return_value=io.BytesIO(json.dumps(body).encode())) as send:
+                        self.assertEqual(ChatCompletionsEditor().study_notes([]), [])
                 request = send.call_args.args[0]
                 self.assertEqual(request.full_url, url)
                 self.assertEqual(request.get_header("Authorization"), f"Bearer {key}")

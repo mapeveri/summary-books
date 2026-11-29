@@ -2,6 +2,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
+from ..application.ports import PdfReader, PdfUploader
 from ..domain import Passage
 
 import pymupdf
@@ -34,15 +35,16 @@ def _page_passages(text_blocks: list[str], page: int, label: str, first_id: int)
             first_id += 1
 
 
-class LocalPdfDocuments:
+def _pdf_path(root: Path, book_id: str) -> Path:
+    return root / f"{book_id}.pdf"
+
+
+class LocalPdfUploader(PdfUploader):
     def __init__(self, root: Path):
         self.root = root
 
-    def location(self, book_id: str) -> Path:
-        return self.root / f"{book_id}.pdf"
-
     def save(self, book_id: str, chunks: Iterable[bytes]) -> None:
-        path = self.location(book_id)
+        path = _pdf_path(self.root, book_id)
         temporary = path.with_suffix(".upload")
         try:
             with temporary.open("wb") as output:
@@ -53,7 +55,15 @@ class LocalPdfDocuments:
             temporary.unlink(missing_ok=True)
 
     def remove(self, book_id: str) -> None:
-        self.location(book_id).unlink(missing_ok=True)
+        _pdf_path(self.root, book_id).unlink(missing_ok=True)
+
+
+class LocalPdfReader(PdfReader):
+    def __init__(self, root: Path):
+        self.root = root
+
+    def location(self, book_id: str) -> Path:
+        return _pdf_path(self.root, book_id)
 
     def extract(self, book_id: str) -> tuple[list[Passage], list[int]]:
         passages: list[Passage] = []
