@@ -1,6 +1,6 @@
 # Summary Books
 
-A local web app that turns technical PDFs into English study notes with page citations. Search the original passages or ask a question and get a source-backed answer.
+A local web app that turns technical software PDFs into study notes for a software engineer, with page citations. The detailed summary teaches each chapter from its foundation upward — problem, mental model, mechanisms, examples, trade-offs, and practical decision rules — instead of offering a generic recap. Search the original passages or ask a question and get a source-backed answer.
 
 ## Run locally
 
@@ -46,6 +46,7 @@ Open <http://127.0.0.1:8000>. The app and worker share the `data/` directory by 
 
 - PyMuPDF extracts passages from selectable-text PDFs. Each passage stores its physical PDF position and the page label from PDF metadata when available. The viewer uses the physical position.
 - The worker visits the complete extracted text in order and creates study notes in batches. Each note must reference passage IDs from its input batch.
+- The detailed summary first inventories each chapter's foundation, concepts, dependencies, and examples, then writes and reviews a guide organized as chapter foundation, concepts in dependency order, worked examples, and a closing synthesis. Examples taken from the book keep their original scenario, code, and result. When a core concept has no concrete example in the book, the summary may add a small illustrative example; it is labeled as illustrative and cites the passages behind the underlying concept, so invented details are never presented as the book's.
 - SQLite FTS5 powers passage search and retrieval for question answering. Generated answers reference passages from the retrieved set.
 - Scanned pages require OCR, and figures without extractable text require visual analysis. The current version does not perform either. Book page labels depend on the PDF metadata, so a PDF without labels is cited by its physical page position.
 - This is a single-user local app. It has no authentication.
